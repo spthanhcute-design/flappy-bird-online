@@ -1,0 +1,528 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flappy Bird Online</title>
+
+<!-- Supabase -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+* { box-sizing:border-box }
+
+body {
+  margin:0;
+  min-height:100vh;
+  background:linear-gradient(135deg,#101b35,#263e63);
+  color:white;
+  font-family:Arial,sans-serif;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  padding:15px;
+}
+
+.app {
+  width:100%;
+  max-width:460px;
+  text-align:center;
+}
+
+h1 {
+  color:#ffe45c;
+  text-shadow:2px 3px #a85b25;
+}
+
+.panel {
+  background:#203553;
+  border:1px solid #456487;
+  padding:16px;
+  border-radius:16px;
+  margin-bottom:14px;
+}
+
+input {
+  display:block;
+  width:100%;
+  padding:12px;
+  margin:9px 0;
+  border:0;
+  border-radius:8px;
+  font-size:16px;
+}
+
+button {
+  border:0;
+  border-radius:9px;
+  padding:12px 18px;
+  background:#ffca35;
+  color:#382900;
+  font-size:16px;
+  font-weight:bold;
+  cursor:pointer;
+}
+
+button:active { transform:scale(.97) }
+
+#game {
+  width:100%;
+  max-width:400px;
+  border:4px solid white;
+  border-radius:10px;
+  display:block;
+  margin:auto;
+  background:#70c5ce;
+  touch-action:manipulation;
+}
+
+#gameArea { display:none }
+
+#message {
+  min-height:24px;
+  color:#ffe45c;
+  margin:10px;
+}
+
+.score-row {
+  display:flex;
+  justify-content:space-between;
+  padding:9px;
+  border-bottom:1px solid #49617d;
+  text-align:left;
+}
+
+.small {
+  font-size:12px;
+  color:#b9cbe0;
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<h1>🐤 FLAPPY BIRD</h1>
+<p>FRIENDS ONLINE EDITION</p>
+
+<div class="panel" id="menu">
+  <h3>🎮 Vào phòng chơi</h3>
+
+  <input id="nickname"
+         maxlength="16"
+         placeholder="Nhập nickname">
+
+  <input id="room"
+         maxlength="20"
+         placeholder="Mã phòng bạn bè">
+
+  <button onclick="joinGame()">VÀO GAME</button>
+
+  <p class="small">
+    Bạn bè nhập cùng mã phòng để thi đấu.
+  </p>
+</div>
+
+<div id="gameArea">
+  <div class="panel">
+    <div id="playerInfo"></div>
+    <p>Điểm: <b id="score">0</b></p>
+    <canvas id="game" width="400" height="600"></canvas>
+
+    <p id="message">Nhấn SPACE hoặc chạm màn hình</p>
+
+    <button onclick="restartGame()">CHƠI LẠI</button>
+    <button onclick="backMenu()">ĐỔI PHÒNG</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h3>🏆 BẢNG XẾP HẠNG BẠN BÈ</h3>
+  <div id="leaderboard">
+    Nhập mã phòng để xem bảng xếp hạng.
+  </div>
+  <button onclick="loadLeaderboard()">↻ Cập nhật</button>
+</div>
+
+<p class="small">FLAPPY BIRD ONLINE © 2026</p>
+
+</div>
+
+<script>
+// =================================
+// 1. KẾT NỐI SUPABASE
+// =================================
+
+const SUPABASE_URL = "DAN_URL_CUA_EM_VAO_DAY";
+const SUPABASE_KEY = "DAN_ANON_KEY_CUA_EM_VAO_DAY";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+// =================================
+// 2. THÔNG TIN NGƯỜI CHƠI
+// =================================
+
+let player = "";
+let roomCode = "";
+let submitted = false;
+
+function joinGame() {
+  player = document.getElementById("nickname")
+    .value.trim();
+
+  roomCode = document.getElementById("room")
+    .value.trim();
+
+  if (!player || !roomCode) {
+    alert("Hãy nhập nickname và mã phòng!");
+    return;
+  }
+
+  if (!/^[A-Za-z0-9_-]{4,20}$/.test(roomCode)) {
+    alert("Mã phòng cần 4-20 ký tự chữ hoặc số!");
+    return;
+  }
+
+  document.getElementById("menu").style.display = "none";
+  document.getElementById("gameArea").style.display = "block";
+
+  document.getElementById("playerInfo").textContent =
+    "👤 " + player + " | Phòng: " + roomCode;
+
+  loadLeaderboard();
+  restartGame();
+}
+
+function backMenu() {
+  stopGame();
+  document.getElementById("menu").style.display = "block";
+  document.getElementById("gameArea").style.display = "none";
+}
+
+// =================================
+// 3. BẢNG XẾP HẠNG
+// =================================
+
+async function loadLeaderboard() {
+  if (!roomCode) return;
+
+  const box = document.getElementById("leaderboard");
+  box.textContent = "Đang tải...";
+
+  const { data, error } = await db.rpc(
+    "get_friend_leaderboard",
+    { p_room_code: roomCode }
+  );
+
+  if (error) {
+    box.textContent = "Không tải được bảng xếp hạng.";
+    console.error(error);
+    return;
+  }
+
+  if (!data || data.length === 0) {
+    box.textContent = "Phòng chưa có điểm nào!";
+    return;
+  }
+
+  box.innerHTML = "";
+
+  data.forEach((item, index) => {
+    const row = document.createElement("div");
+    row.className = "score-row";
+
+    const name = document.createElement("span");
+    const points = document.createElement("b");
+
+    name.textContent =
+      ["🥇 ", "🥈 ", "🥉 "][index] || (index + 1) + ". ";
+    name.textContent += item.nickname;
+
+    points.textContent = item.score + " điểm";
+
+    row.appendChild(name);
+    row.appendChild(points);
+    box.appendChild(row);
+  });
+}
+
+// =================================
+// 4. LƯU ĐIỂM
+// =================================
+
+async function saveScore() {
+  if (submitted) return;
+  submitted = true;
+
+  const { error } = await db
+    .from("flappy_scores")
+    .insert([{
+      nickname: player,
+      room_code: roomCode,
+      score: score
+    }]);
+
+  if (error) {
+    document.getElementById("message").textContent =
+      "Không lưu được điểm. Hãy kiểm tra kết nối!";
+    console.error(error);
+  } else {
+    document.getElementById("message").textContent =
+      "Đã lưu điểm! Bảng xếp hạng đang cập nhật.";
+    await loadLeaderboard();
+  }
+}
+
+// =================================
+// 5. GAME FLAPPY BIRD
+// =================================
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let bird, pipes, score, frame;
+let state = "ready";
+let animationId = null;
+
+function restartGame() {
+  stopGame();
+
+  bird = {
+    x: 85,
+    y: 280,
+    velocity: 0,
+    radius: 15
+  };
+
+  pipes = [];
+  score = 0;
+  frame = 0;
+  submitted = false;
+  state = "ready";
+
+  document.getElementById("score").textContent = score;
+  document.getElementById("message").textContent =
+    "Nhấn SPACE hoặc chạm để bắt đầu";
+
+  draw();
+}
+
+function stopGame() {
+  if (animationId !== null) {
+    cancelAnimationFrame(animationId);
+    animationId = null;
+  }
+}
+
+function flap() {
+  if (state === "ready") {
+    state = "playing";
+    bird.velocity = -6;
+    loop();
+  } else if (state === "playing") {
+    bird.velocity = -6;
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" || e.code === "ArrowUp") {
+    e.preventDefault();
+    if (!e.repeat) flap();
+  }
+});
+
+canvas.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  flap();
+});
+
+// =================================
+// 6. VẼ CHIM
+// =================================
+
+function drawBird() {
+  ctx.fillStyle = "#ffdc32";
+
+  ctx.beginPath();
+  ctx.arc(bird.x, bird.y, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.arc(bird.x + 6, bird.y - 5, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "black";
+  ctx.beginPath();
+  ctx.arc(bird.x + 8, bird.y - 5, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#ff8026";
+  ctx.fillRect(bird.x + 12, bird.y, 12, 7);
+}
+
+// =================================
+// 7. VẼ ỐNG
+// =================================
+
+function drawPipe(p) {
+  ctx.fillStyle = "#27b63b";
+
+  ctx.fillRect(p.x, 0, 55, p.top);
+  ctx.fillRect(p.x - 5, p.top - 20, 65, 20);
+
+  const bottom = p.top + p.gap;
+
+  ctx.fillRect(p.x, bottom, 55, 600 - bottom);
+  ctx.fillRect(p.x - 5, bottom, 65, 20);
+
+  ctx.strokeStyle = "#176d29";
+  ctx.lineWidth = 2;
+
+  ctx.strokeRect(p.x, 0, 55, p.top);
+  ctx.strokeRect(p.x, bottom, 55, 600 - bottom);
+}
+
+// =================================
+// 8. CẬP NHẬT GAME
+// =================================
+
+function update() {
+  if (state !== "playing") return;
+
+  frame++;
+
+  bird.velocity += 0.35;
+  bird.y += bird.velocity;
+
+  if (frame % 95 === 0) {
+    pipes.push({
+      x: 400,
+      top: 100 + Math.random() * 250,
+      gap: 165,
+      passed: false
+    });
+  }
+
+  pipes.forEach(p => {
+    p.x -= 2.5;
+
+    if (!p.passed && p.x + 55 < bird.x) {
+      p.passed = true;
+      score++;
+
+      document.getElementById("score").textContent = score;
+    }
+
+    const hitX =
+      bird.x + 12 > p.x &&
+      bird.x - 12 < p.x + 55;
+
+    const hitY =
+      bird.y - 12 < p.top ||
+      bird.y + 12 > p.top + p.gap;
+
+    if (hitX && hitY) endGame();
+  });
+
+  pipes = pipes.filter(p => p.x > -70);
+
+  if (bird.y < 0 || bird.y > 580) {
+    endGame();
+  }
+}
+
+// =================================
+// 9. KẾT THÚC
+// =================================
+
+function endGame() {
+  if (state !== "playing") return;
+
+  state = "over";
+  document.getElementById("message").textContent =
+    "GAME OVER! Đang lưu điểm...";
+
+  saveScore();
+}
+
+// =================================
+// 10. VẼ TOÀN BỘ
+// =================================
+
+function draw() {
+  ctx.fillStyle = "#70c5ce";
+  ctx.fillRect(0, 0, 400, 600);
+
+  // Mây
+  ctx.fillStyle = "white";
+  ctx.beginPath();
+  ctx.arc(70, 90, 20, 0, Math.PI * 2);
+  ctx.arc(95, 85, 25, 0, Math.PI * 2);
+  ctx.arc(120, 95, 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  pipes.forEach(drawPipe);
+  drawBird();
+
+  // Mặt đất
+  ctx.fillStyle = "#ded895";
+  ctx.fillRect(0, 580, 400, 20);
+
+  ctx.fillStyle = "#80c342";
+  ctx.fillRect(0, 570, 400, 12);
+
+  // Điểm
+  ctx.textAlign = "center";
+  ctx.font = "bold 36px Arial";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#333";
+  ctx.fillStyle = "white";
+
+  ctx.strokeText(score, 200, 55);
+  ctx.fillText(score, 200, 55);
+
+  if (state === "ready") {
+    ctx.font = "bold 24px Arial";
+    ctx.fillText("READY?", 200, 300);
+  }
+
+  if (state === "over") {
+    ctx.fillStyle = "rgba(0,0,0,.5)";
+    ctx.fillRect(35, 230, 330, 100);
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 30px Arial";
+    ctx.fillText("GAME OVER", 200, 275);
+
+    ctx.font = "16px Arial";
+    ctx.fillText("Nhấn CHƠI LẠI", 200, 305);
+  }
+}
+
+// =================================
+// 11. VÒNG LẶP
+// =================================
+
+function loop() {
+  if (state !== "playing") return;
+
+  update();
+  draw();
+
+  if (state === "playing") {
+    animationId = requestAnimationFrame(loop);
+  } else {
+    animationId = null;
+    draw();
+  }
+}
+
+draw();
+</script>
+</body>
+</html>
